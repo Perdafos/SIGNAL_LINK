@@ -1,0 +1,654 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no">
+<title>SignalLink — HP jadi kamera, laptop jadi output OBS</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
+<style>
+  :root{
+    --bg-deep:#0A0C10;
+    --bg-panel:#12151A;
+    --bg-raised:#181C22;
+    --hairline:#262B33;
+    --text:#EAEDF0;
+    --text-muted:#7C8794;
+    --text-dim:#4B5561;
+    --live:#FF4136;
+    --good:#3DDC84;
+    --amber:#FFB020;
+    --cyan:#4FD1E8;
+    --radius:10px;
+    font-size:16px;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{height:100%;}
+  body{
+    background:var(--bg-deep);
+    color:var(--text);
+    font-family:'Inter',sans-serif;
+    min-height:100vh;
+    display:flex;
+    flex-direction:column;
+    position:relative;
+    overflow-x:hidden;
+  }
+  body::before{
+    content:'';
+    position:fixed; inset:0;
+    background-image:repeating-linear-gradient(0deg, rgba(255,255,255,0.012) 0px, rgba(255,255,255,0.012) 1px, transparent 1px, transparent 3px);
+    pointer-events:none;
+    z-index:1;
+  }
+  .mono{font-family:'JetBrains Mono',monospace;}
+  .disp{font-family:'Space Grotesk',sans-serif;}
+
+  /* ---------- topbar ---------- */
+  .topbar{
+    display:flex; align-items:center; justify-content:space-between;
+    padding:18px 24px;
+    border-bottom:1px solid var(--hairline);
+    position:relative; z-index:2;
+  }
+  .brand{font-family:'Space Grotesk',sans-serif; font-weight:700; font-size:1.15rem; letter-spacing:0.02em; display:flex; align-items:center; gap:10px;}
+  .brand-accent{color:var(--cyan);}
+  .led{
+    width:9px; height:9px; border-radius:50%;
+    background:var(--text-dim);
+    box-shadow:0 0 0 3px rgba(124,135,148,0.12);
+    transition:background .3s, box-shadow .3s;
+    flex-shrink:0;
+  }
+  .led.amber{background:var(--amber); box-shadow:0 0 0 3px rgba(255,176,32,0.18);}
+  .led.live{background:var(--live); box-shadow:0 0 0 4px rgba(255,65,54,0.22); animation:pulse 1.4s ease-in-out infinite;}
+  .led.good{background:var(--good); box-shadow:0 0 0 3px rgba(61,220,132,0.18);}
+  @keyframes pulse{0%,100%{opacity:1;} 50%{opacity:.45;}}
+  .topbar-sub{font-family:'JetBrains Mono',monospace; font-size:.72rem; color:var(--text-dim); letter-spacing:.08em; text-transform:uppercase;}
+
+  main{flex:1; position:relative; z-index:2; display:flex; flex-direction:column;}
+
+  /* ---------- landing ---------- */
+  .landing{
+    flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    padding:40px 20px; text-align:center; gap:34px;
+  }
+  .landing h1{
+    font-family:'Space Grotesk',sans-serif; font-weight:700; font-size:clamp(1.8rem,5vw,2.7rem);
+    line-height:1.15; max-width:720px;
+  }
+  .landing h1 .hl{color:var(--cyan);}
+  .landing p.lead{color:var(--text-muted); max-width:520px; font-size:.98rem; line-height:1.55;}
+  .role-grid{display:flex; gap:18px; flex-wrap:wrap; justify-content:center; max-width:780px;}
+  .role-card{
+    width:300px; background:var(--bg-panel); border:1px solid var(--hairline); border-radius:var(--radius);
+    padding:26px 22px; text-align:left; cursor:pointer; transition:border-color .18s, transform .18s, background .18s;
+    display:flex; flex-direction:column; gap:10px;
+  }
+  .role-card:hover{border-color:var(--cyan); transform:translateY(-2px); background:var(--bg-raised);}
+  .role-card .tag{font-family:'JetBrains Mono',monospace; font-size:.68rem; letter-spacing:.1em; color:var(--text-dim); text-transform:uppercase;}
+  .role-card h3{font-family:'Space Grotesk',sans-serif; font-size:1.25rem; font-weight:600;}
+  .role-card p{color:var(--text-muted); font-size:.86rem; line-height:1.5;}
+  .role-card .go{margin-top:8px; font-size:.82rem; color:var(--cyan); font-weight:600;}
+  .icon-row{display:flex; align-items:center; gap:12px;}
+  .icon-box{
+    width:38px; height:38px; border-radius:8px; border:1px solid var(--hairline);
+    display:flex; align-items:center; justify-content:center; flex-shrink:0;
+    background:var(--bg-raised);
+  }
+
+  /* ---------- shared panel bits ---------- */
+  .stage{flex:1; display:flex; flex-direction:column; align-items:center; padding:28px 18px; gap:20px;}
+  .panel{
+    background:var(--bg-panel); border:1px solid var(--hairline); border-radius:var(--radius);
+    padding:22px; width:100%; max-width:480px;
+  }
+  .panel h2{font-family:'Space Grotesk',sans-serif; font-size:1.1rem; margin-bottom:4px;}
+  .panel .sub{color:var(--text-muted); font-size:.84rem; margin-bottom:16px; line-height:1.5;}
+  .back-link{
+    color:var(--text-dim); font-size:.78rem; font-family:'JetBrains Mono',monospace; text-decoration:none;
+    align-self:flex-start; margin-left:4px; cursor:pointer;
+  }
+  .back-link:hover{color:var(--cyan);}
+
+  .field{margin-bottom:14px;}
+  .field label{display:block; font-size:.76rem; color:var(--text-dim); text-transform:uppercase; letter-spacing:.06em; margin-bottom:6px; font-family:'JetBrains Mono',monospace;}
+  .field input[type=text]{
+    width:100%; background:var(--bg-raised); border:1px solid var(--hairline); border-radius:8px;
+    padding:12px 14px; color:var(--text); font-family:'JetBrains Mono',monospace; font-size:1.05rem;
+    letter-spacing:.12em; text-transform:uppercase;
+  }
+  .field input[type=text]:focus{outline:none; border-color:var(--cyan);}
+  .row{display:flex; gap:10px; align-items:center;}
+  .toggle-row{display:flex; align-items:center; justify-content:space-between; padding:10px 0; border-top:1px solid var(--hairline);}
+  .toggle-row:first-of-type{border-top:none;}
+  .toggle-row span{font-size:.86rem; color:var(--text);}
+  .switch{
+    width:38px; height:22px; border-radius:11px; background:var(--bg-raised); border:1px solid var(--hairline);
+    position:relative; cursor:pointer; flex-shrink:0; transition:background .2s;
+  }
+  .switch::after{
+    content:''; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%;
+    background:var(--text-dim); transition:left .2s, background .2s;
+  }
+  .switch.on{background:rgba(61,220,132,0.18); border-color:var(--good);}
+  .switch.on::after{left:18px; background:var(--good);}
+
+  button{
+    font-family:'Inter',sans-serif; font-weight:600; font-size:.92rem; cursor:pointer;
+    border-radius:8px; border:1px solid transparent; padding:12px 18px; transition:opacity .15s, transform .1s;
+  }
+  button:active{transform:scale(.98);}
+  .btn-primary{background:var(--cyan); color:#06181C; width:100%;}
+  .btn-primary:hover{opacity:.88;}
+  .btn-primary:disabled{opacity:.35; cursor:not-allowed;}
+  .btn-ghost{background:transparent; border-color:var(--hairline); color:var(--text-muted);}
+  .btn-ghost:hover{color:var(--text); border-color:var(--text-dim);}
+  .btn-danger{background:transparent; border-color:rgba(255,65,54,0.4); color:var(--live);}
+  .btn-danger:hover{background:rgba(255,65,54,0.08);}
+  .btn-sm{padding:8px 12px; font-size:.78rem;}
+
+  /* ---------- room code display (laptop) ---------- */
+  .code-block{
+    display:flex; flex-direction:column; align-items:center; gap:16px; padding:8px 0 4px;
+  }
+  .code-big{
+    font-family:'JetBrains Mono',monospace; font-size:2.1rem; font-weight:600; letter-spacing:.22em;
+    color:var(--cyan); background:var(--bg-raised); border:1px dashed var(--hairline);
+    padding:14px 20px; border-radius:8px;
+  }
+  #qrHolder{background:#fff; padding:10px; border-radius:8px; line-height:0;}
+  .link-row{display:flex; gap:8px; width:100%;}
+  .link-row input{
+    flex:1; background:var(--bg-raised); border:1px solid var(--hairline); border-radius:8px;
+    padding:9px 10px; color:var(--text-muted); font-family:'JetBrains Mono',monospace; font-size:.74rem;
+  }
+
+  /* ---------- video stage ---------- */
+  .video-wrap{
+    width:100%; max-width:960px; aspect-ratio:16/9; background:#000; border-radius:var(--radius);
+    border:1px solid var(--hairline); overflow:hidden; position:relative;
+  }
+  video{width:100%; height:100%; object-fit:contain; background:#000; display:block;}
+  .video-wrap.mirror video{transform:scaleX(-1);}
+  .empty-state{
+    position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:10px; color:var(--text-dim); font-family:'JetBrains Mono',monospace; font-size:.8rem; text-align:center; padding:20px;
+  }
+
+  /* ---------- signal readout (signature element) ---------- */
+  .readout{
+    width:100%; max-width:960px; background:var(--bg-panel); border:1px solid var(--hairline); border-radius:var(--radius);
+    padding:14px 18px; display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:14px;
+    font-family:'JetBrains Mono',monospace;
+  }
+  .readout .stat .k{font-size:.66rem; color:var(--text-dim); text-transform:uppercase; letter-spacing:.08em; margin-bottom:4px;}
+  .readout .stat .v{font-size:1.05rem; color:var(--text); font-weight:500;}
+  .readout .stat .v.ok{color:var(--good);}
+  .readout .stat .v.warn{color:var(--amber);}
+  .readout .stat .v.bad{color:var(--live);}
+
+  .controls-strip{display:flex; gap:10px; flex-wrap:wrap; justify-content:center; width:100%; max-width:960px;}
+
+  /* ---------- clean/live mode for OBS capture ---------- */
+  body.clean .topbar, body.clean .readout, body.clean .controls-strip, body.clean .chrome{
+    opacity:0; pointer-events:none;
+  }
+  body.clean .stage{padding:0;}
+  body.clean .video-wrap{max-width:none; width:100vw; height:100vh; border-radius:0; border:none; aspect-ratio:auto;}
+  body.clean main{background:#000;}
+  body.clean .hover-reveal{opacity:0; transition:opacity .25s;}
+  body.clean:hover .hover-reveal{opacity:1;}
+  .hover-reveal{
+    position:fixed; bottom:0; left:0; right:0; display:flex; justify-content:center; gap:10px;
+    padding:14px; z-index:20; background:linear-gradient(to top, rgba(0,0,0,.7), transparent);
+  }
+
+  .foot-note{
+    text-align:center; padding:16px; font-size:.72rem; color:var(--text-dim); font-family:'JetBrains Mono',monospace;
+    border-top:1px solid var(--hairline); position:relative; z-index:2;
+  }
+  .foot-note a{color:var(--text-dim);}
+
+  .banner{
+    width:100%; max-width:480px; border-radius:8px; padding:10px 14px; font-size:.82rem;
+    border:1px solid var(--hairline); background:var(--bg-raised); color:var(--text-muted); line-height:1.5;
+  }
+  .banner.err{border-color:rgba(255,65,54,.4); color:#ffb3ae;}
+  .banner.ok{border-color:rgba(61,220,132,.35); color:#a6f2c6;}
+
+  @media (max-width:600px){
+    .role-card{width:100%;}
+    .code-big{font-size:1.5rem; letter-spacing:.16em;}
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar chrome">
+  <div class="brand"><span class="led" id="ledDot"></span>SIGNAL<span class="brand-accent">LINK</span></div>
+  <div class="topbar-sub" id="statusText">idle</div>
+</header>
+
+<main id="app"></main>
+
+<footer class="foot-note chrome">
+  webrtc peer-to-peer &middot; tidak ada video yang melewati server &middot; butuh koneksi internet aktif di hp &amp; laptop
+</footer>
+
+<script>
+/* ===================== state ===================== */
+const $app = document.getElementById('app');
+const $led = document.getElementById('ledDot');
+const $status = document.getElementById('statusText');
+
+const ICE_SERVERS = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
+  { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' }
+];
+
+let peer = null;
+let call = null;
+let localStream = null;
+let statsTimer = null;
+let lastStatsSample = { bytes: 0, ts: 0 };
+
+const CHARSET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function genCode(len = 5) {
+  let s = '';
+  for (let i = 0; i < len; i++) s += CHARSET[Math.floor(Math.random() * CHARSET.length)];
+  return s;
+}
+
+function setLed(mode) {
+  $led.className = 'led ' + (mode || '');
+}
+function setStatus(text) { $status.textContent = text; }
+
+/* ===================== router ===================== */
+function getParams() {
+  return new URLSearchParams(location.search);
+}
+function go(role, room) {
+  const p = new URLSearchParams();
+  if (role) p.set('role', role);
+  if (room) p.set('room', room);
+  history.pushState({}, '', location.pathname + (p.toString() ? '?' + p.toString() : ''));
+  render();
+}
+
+function render() {
+  cleanupConnections();
+  document.body.classList.remove('clean');
+  const params = getParams();
+  const role = params.get('role');
+  if (role === 'phone') renderPhone(params.get('room') || '');
+  else if (role === 'laptop') renderLaptop();
+  else renderLanding();
+}
+
+function cleanupConnections() {
+  if (statsTimer) { clearInterval(statsTimer); statsTimer = null; }
+  if (call) { try { call.close(); } catch (e) {} call = null; }
+  if (peer) { try { peer.destroy(); } catch (e) {} peer = null; }
+  if (localStream) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+  setLed(''); setStatus('idle');
+}
+
+window.addEventListener('popstate', render);
+
+/* ===================== landing ===================== */
+function renderLanding() {
+  $app.innerHTML = `
+    <div class="landing">
+      <h1>Ubah kamera <span class="hl">HP</span> jadi sumber video buat <span class="hl">OBS</span></h1>
+      <p class="lead">HP mengirim gambar langsung ke laptop lewat koneksi peer-to-peer. Tampilkan halaman laptop di OBS sebagai Browser Source — beres.</p>
+      <div class="role-grid">
+        <div class="role-card" id="cardPhone">
+          <div class="icon-row"><div class="icon-box">${iconPhone()}</div><span class="tag">Perangkat 1</span></div>
+          <h3>Saya di HP</h3>
+          <p>HP jadi kamera pengirim. Buka ini di browser HP kamu (Chrome/Safari), lalu masukkan kode dari laptop.</p>
+          <span class="go">Jadi kamera →</span>
+        </div>
+        <div class="role-card" id="cardLaptop">
+          <div class="icon-row"><div class="icon-box">${iconLaptop()}</div><span class="tag">Perangkat 2</span></div>
+          <h3>Saya di Laptop</h3>
+          <p>Laptop jadi layar penerima. Buka ini di laptop, dapatkan kode, lalu tempel URL-nya ke OBS Browser Source.</p>
+          <span class="go">Buat kode ruang →</span>
+        </div>
+      </div>
+    </div>
+  `;
+  document.getElementById('cardPhone').onclick = () => go('phone');
+  document.getElementById('cardLaptop').onclick = () => go('laptop');
+}
+
+function iconPhone() {
+  return `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4FD1E8" stroke-width="1.6"><rect x="6" y="2" width="12" height="20" rx="2"/><line x1="11" y1="18" x2="13" y2="18"/></svg>`;
+}
+function iconLaptop() {
+  return `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4FD1E8" stroke-width="1.6"><rect x="3" y="4" width="18" height="12" rx="1.5"/><line x1="2" y1="20" x2="22" y2="20"/></svg>`;
+}
+
+/* ===================== PHONE role ===================== */
+function renderPhone(prefillRoom) {
+  $app.innerHTML = `
+    <div class="stage">
+      <span class="back-link chrome" id="backLink">&larr; ganti peran</span>
+      <div class="panel">
+        <h2>Kirim kamera HP</h2>
+        <p class="sub">Masukkan kode ruang dari layar laptop, atur kamera, lalu mulai kirim.</p>
+        <div class="field">
+          <label>Kode ruang</label>
+          <input type="text" id="roomInput" maxlength="6" placeholder="cth: K4T9X" value="${prefillRoom}">
+        </div>
+        <div class="toggle-row">
+          <span>Kamera belakang</span>
+          <div class="switch" id="swFacing"></div>
+        </div>
+        <div class="toggle-row">
+          <span>Kirim audio mikrofon</span>
+          <div class="switch on" id="swAudio"></div>
+        </div>
+        <button class="btn-primary" id="startBtn" style="margin-top:14px;">Mulai kirim ke laptop</button>
+        <div id="phoneBanner"></div>
+      </div>
+
+      <div class="video-wrap mirror" id="videoWrapPhone" style="max-width:480px; display:none;">
+        <video id="localVideo" autoplay playsinline muted></video>
+      </div>
+
+      <div class="controls-strip" id="phoneControls" style="display:none;">
+        <button class="btn-ghost btn-sm" id="flipBtn">Balik kamera</button>
+        <button class="btn-ghost btn-sm" id="torchBtn" style="display:none;">Senter</button>
+        <button class="btn-danger btn-sm" id="stopBtn">Stop</button>
+      </div>
+    </div>
+  `;
+  document.getElementById('backLink').onclick = () => go(null);
+
+  let facingBack = true;
+  let audioOn = true;
+  const swFacing = document.getElementById('swFacing');
+  const swAudio = document.getElementById('swAudio');
+  swFacing.onclick = () => { facingBack = !facingBack; swFacing.classList.toggle('on', facingBack); };
+  swAudio.onclick = () => { audioOn = !audioOn; swAudio.classList.toggle('on', audioOn); if (localStream) localStream.getAudioTracks().forEach(t => t.enabled = audioOn); };
+
+  document.getElementById('startBtn').onclick = async () => {
+    const room = document.getElementById('roomInput').value.trim().toUpperCase();
+    if (!room) { banner('phoneBanner', 'Isi kode ruang dulu ya.', true); return; }
+    await startPhoneStream(room, facingBack, audioOn);
+  };
+}
+
+async function startPhoneStream(room, facingBack, audioOn) {
+  const startBtn = document.getElementById('startBtn');
+  startBtn.disabled = true; startBtn.textContent = 'Menyalakan kamera...';
+  banner('phoneBanner', '');
+  setLed('amber'); setStatus('menyalakan kamera');
+
+  try {
+    localStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: facingBack ? 'environment' : 'user', width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } },
+      audio: audioOn ? { echoCancellation: true, noiseSuppression: true } : false
+    });
+  } catch (err) {
+    setLed(''); setStatus('idle');
+    startBtn.disabled = false; startBtn.textContent = 'Mulai kirim ke laptop';
+    banner('phoneBanner', 'Tidak bisa akses kamera: ' + err.message + '. Pastikan izin kamera diaktifkan dan halaman dibuka lewat HTTPS.', true);
+    return;
+  }
+
+  document.getElementById('videoWrapPhone').style.display = 'block';
+  document.getElementById('videoWrapPhone').classList.toggle('mirror', !facingBack);
+  document.getElementById('localVideo').srcObject = localStream;
+  document.getElementById('phoneControls').style.display = 'flex';
+  startBtn.style.display = 'none';
+
+  const track = localStream.getVideoTracks()[0];
+  const caps = track.getCapabilities ? track.getCapabilities() : {};
+  if (caps.torch) document.getElementById('torchBtn').style.display = 'inline-block';
+
+  peer = new Peer(undefined, { config: { iceServers: ICE_SERVERS } });
+
+  peer.on('open', () => {
+    setStatus('menghubungi ' + room + '...');
+    call = peer.call(room, localStream);
+    if (!call) {
+      banner('phoneBanner', 'Gagal memulai panggilan. Cek lagi kode ruangnya.', true);
+      setStatus('gagal'); setLed('');
+      return;
+    }
+    call.on('stream', () => {}); // one-way, no remote stream expected
+    call.on('close', () => { setStatus('terputus'); setLed(''); banner('phoneBanner', 'Koneksi terputus.', true); });
+    call.on('error', (e) => { banner('phoneBanner', 'Error panggilan: ' + e, true); });
+
+    call.peerConnection.oniceconnectionstatechange = () => {
+      const st = call.peerConnection.iceConnectionState;
+      if (st === 'connected' || st === 'completed') {
+        setLed('live'); setStatus('LIVE — terhubung ke laptop');
+        banner('phoneBanner', 'Tersambung! Video sedang dikirim ke laptop.', false, true);
+      } else if (st === 'checking') {
+        setLed('amber'); setStatus('menyambungkan...');
+      } else if (st === 'disconnected' || st === 'failed') {
+        setLed(''); setStatus('koneksi terputus');
+      }
+    };
+  });
+
+  peer.on('error', (err) => {
+    setLed(''); setStatus('error');
+    banner('phoneBanner', 'Peer error: ' + err.type + '. Coba mulai ulang.', true);
+  });
+
+  document.getElementById('flipBtn').onclick = async () => {
+    facingBack = !facingBack;
+    const newStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: facingBack ? 'environment' : 'user', width: { ideal: 1920 }, height: { ideal: 1080 } },
+      audio: false
+    });
+    const newTrack = newStream.getVideoTracks()[0];
+    const oldTrack = localStream.getVideoTracks()[0];
+    if (call && call.peerConnection) {
+      const sender = call.peerConnection.getSenders().find(s => s.track && s.track.kind === 'video');
+      if (sender) await sender.replaceTrack(newTrack);
+    }
+    oldTrack.stop();
+    localStream.removeTrack(oldTrack);
+    localStream.addTrack(newTrack);
+    document.getElementById('localVideo').srcObject = localStream;
+    document.getElementById('videoWrapPhone').classList.toggle('mirror', !facingBack);
+  };
+
+  document.getElementById('torchBtn').onclick = async () => {
+    const t = localStream.getVideoTracks()[0];
+    const settings = t.getSettings();
+    try { await t.applyConstraints({ advanced: [{ torch: !settings.torch }] }); } catch (e) {}
+  };
+
+  document.getElementById('stopBtn').onclick = () => { cleanupConnections(); renderPhone(room); };
+}
+
+/* ===================== LAPTOP role ===================== */
+function renderLaptop() {
+  const room = genCode();
+  $app.innerHTML = `
+    <div class="stage">
+      <span class="back-link chrome" id="backLink">&larr; ganti peran</span>
+
+      <div class="panel" id="setupPanel">
+        <h2>Layar output untuk OBS</h2>
+        <p class="sub">Scan QR ini pakai HP, atau buka SignalLink di HP lalu masukkan kode ini secara manual.</p>
+        <div class="code-block">
+          <div id="qrHolder"><canvas id="qrCanvas"></canvas></div>
+          <div class="code-big">${room}</div>
+          <div class="link-row">
+            <input type="text" id="phoneUrl" readonly value="">
+            <button class="btn-ghost btn-sm" id="copyBtn">Salin</button>
+          </div>
+        </div>
+        <div id="laptopBanner" style="margin-top:12px;"></div>
+      </div>
+
+      <div class="video-wrap" id="videoWrapLaptop">
+        <video id="remoteVideo" autoplay playsinline></video>
+        <div class="empty-state" id="emptyState">
+          <span>${iconWaiting()}</span>
+          <span>menunggu HP terhubung ke kode <strong>${room}</strong>&hellip;</span>
+        </div>
+      </div>
+
+      <div class="readout chrome" id="readout" style="display:none;">
+        <div class="stat"><div class="k">Resolusi</div><div class="v" id="statRes">—</div></div>
+        <div class="stat"><div class="k">FPS</div><div class="v" id="statFps">—</div></div>
+        <div class="stat"><div class="k">Bitrate</div><div class="v" id="statBitrate">—</div></div>
+        <div class="stat"><div class="k">RTT</div><div class="v" id="statRtt">—</div></div>
+        <div class="stat"><div class="k">Paket hilang</div><div class="v" id="statLoss">—</div></div>
+      </div>
+
+      <div class="controls-strip chrome">
+        <button class="btn-ghost btn-sm" id="obsUrlBtn">Salin URL untuk OBS Browser Source</button>
+        <button class="btn-ghost btn-sm" id="cleanBtn" style="display:none;">Mode bersih (untuk OBS)</button>
+      </div>
+    </div>
+
+    <div class="hover-reveal">
+      <button class="btn-ghost btn-sm" id="exitCleanBtn">Keluar mode bersih</button>
+    </div>
+  `;
+  document.getElementById('backLink').onclick = () => go(null);
+
+  const phoneUrl = location.origin + location.pathname + '?role=phone&room=' + room;
+  document.getElementById('phoneUrl').value = phoneUrl;
+  QRCode.toCanvas(document.getElementById('qrCanvas'), phoneUrl, { width: 168, margin: 1, color: { dark: '#0A0C10', light: '#FFFFFF' } });
+
+  document.getElementById('copyBtn').onclick = () => copyText(phoneUrl, 'copyBtn');
+  document.getElementById('obsUrlBtn').onclick = () => copyText(location.href, 'obsUrlBtn');
+  document.getElementById('cleanBtn').onclick = () => document.body.classList.add('clean');
+  document.getElementById('exitCleanBtn').onclick = () => document.body.classList.remove('clean');
+
+  startLaptopReceiver(room);
+}
+
+function iconWaiting() {
+  return `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#4B5561" stroke-width="1.5"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>`;
+}
+
+function startLaptopReceiver(room) {
+  setLed('amber'); setStatus('menunggu ' + room);
+  peer = new Peer(room, { config: { iceServers: ICE_SERVERS } });
+
+  peer.on('error', (err) => {
+    if (err.type === 'unavailable-id') {
+      banner('laptopBanner', 'Kode ruang sedang dipakai, membuat kode baru...', true);
+      setTimeout(() => renderLaptop(), 800);
+    } else {
+      banner('laptopBanner', 'Peer error: ' + err.type, true);
+      setLed(''); setStatus('error');
+    }
+  });
+
+  peer.on('open', () => {
+    banner('laptopBanner', 'Siap menerima. Kode ruang aktif.', false, true);
+  });
+
+  peer.on('call', (incomingCall) => {
+    incomingCall.answer();
+    call = incomingCall;
+    call.on('stream', (remoteStream) => {
+      document.getElementById('remoteVideo').srcObject = remoteStream;
+      document.getElementById('emptyState').style.display = 'none';
+      document.getElementById('readout').style.display = 'grid';
+      document.getElementById('cleanBtn').style.display = 'inline-block';
+      setLed('live'); setStatus('LIVE — menerima dari HP');
+      startStatsLoop(call.peerConnection);
+    });
+    call.on('close', () => resetLaptopStage());
+    call.peerConnection.oniceconnectionstatechange = () => {
+      const st = call.peerConnection.iceConnectionState;
+      if (st === 'disconnected' || st === 'failed') resetLaptopStage();
+    };
+  });
+}
+
+function resetLaptopStage() {
+  setLed('amber'); setStatus('menunggu koneksi ulang...');
+  const es = document.getElementById('emptyState');
+  if (es) es.style.display = 'flex';
+  if (statsTimer) { clearInterval(statsTimer); statsTimer = null; }
+}
+
+function startStatsLoop(pc) {
+  lastStatsSample = { bytes: 0, ts: performance.now() };
+  if (statsTimer) clearInterval(statsTimer);
+  statsTimer = setInterval(async () => {
+    try {
+      const report = await pc.getStats();
+      let res = '—', fps = '—', bitrate = '—', rtt = '—', loss = '—';
+      let bytesNow = null, packetsLost = 0, packetsReceived = 0;
+      report.forEach(r => {
+        if (r.type === 'inbound-rtp' && r.kind === 'video') {
+          if (r.frameWidth && r.frameHeight) res = r.frameWidth + '×' + r.frameHeight;
+          if (r.framesPerSecond) fps = Math.round(r.framesPerSecond);
+          bytesNow = r.bytesReceived;
+          packetsLost = r.packetsLost || 0;
+          packetsReceived = r.packetsReceived || 1;
+        }
+        if (r.type === 'candidate-pair' && r.state === 'succeeded' && r.currentRoundTripTime !== undefined) {
+          rtt = Math.round(r.currentRoundTripTime * 1000) + ' ms';
+        }
+      });
+      const now = performance.now();
+      if (bytesNow !== null && lastStatsSample.ts) {
+        const dt = (now - lastStatsSample.ts) / 1000;
+        const db = bytesNow - lastStatsSample.bytes;
+        if (dt > 0 && lastStatsSample.bytes > 0) {
+          const kbps = Math.max(0, (db * 8) / 1000 / dt);
+          bitrate = kbps >= 1000 ? (kbps / 1000).toFixed(2) + ' Mbps' : Math.round(kbps) + ' kbps';
+        }
+        lastStatsSample = { bytes: bytesNow, ts: now };
+      }
+      if (packetsReceived) {
+        const lossPct = (packetsLost / (packetsLost + packetsReceived)) * 100;
+        loss = lossPct.toFixed(1) + '%';
+      }
+      setText('statRes', res);
+      setText('statFps', fps === '—' ? '—' : fps + ' fps');
+      setText('statBitrate', bitrate);
+      setText('statRtt', rtt);
+      const lossEl = document.getElementById('statLoss');
+      if (lossEl) {
+        lossEl.textContent = loss;
+        lossEl.className = 'v ' + (loss !== '—' && parseFloat(loss) > 3 ? 'warn' : 'ok');
+      }
+    } catch (e) {}
+  }, 1500);
+}
+
+function setText(id, val) { const el = document.getElementById(id); if (el) el.textContent = val; }
+
+/* ===================== helpers ===================== */
+function banner(id, msg, isErr, isOk) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (!msg) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="banner ${isErr ? 'err' : isOk ? 'ok' : ''}">${msg}</div>`;
+}
+function copyText(text, btnId) {
+  navigator.clipboard.writeText(text).then(() => {
+    const btn = document.getElementById(btnId);
+    const orig = btn.textContent;
+    btn.textContent = 'Tersalin!';
+    setTimeout(() => { btn.textContent = orig; }, 1500);
+  });
+}
+
+render();
+</script>
+</body>
+</html>
